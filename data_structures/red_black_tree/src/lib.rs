@@ -1,7 +1,9 @@
-//! A simple, unbalanced binary search tree.
+//! A binary search tree set with red-black insertion fixup.
 //!
 //! Values must implement [`Ord`]. Inserting a value already in the tree is a
-//! no-op and returns `false`.
+//! no-op and returns `false`. Insertions use red-black rotations, but removal
+//! does not rebalance the tree, so operation sequences can still produce a
+//! height of `O(n)`.
 
 use std::cmp::PartialEq;
 
@@ -12,11 +14,13 @@ enum Color {
     Red,
     Black,
 }
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Direction {
     Left,
     Right,
 }
+
 #[derive(Debug)]
 struct Node<T> {
     value: T,
@@ -26,6 +30,7 @@ struct Node<T> {
 }
 
 impl<T> Node<T> {
+    /// Creates a leaf node containing `value` with the supplied color.
     fn new(value: T, color: Color) -> Self {
         Self {
             value,
@@ -36,24 +41,29 @@ impl<T> Node<T> {
     }
 }
 
+/// Returns whether `link` contains a red node.
 fn is_red<T>(link: &Link<T>) -> bool {
     link.as_ref().map_or(false, |node| node.color == Color::Red)
 }
+
+/// Follows `path` from `root` and returns the link at its destination.
+///
+/// Panics if any direction in `path` points through an empty link.
 fn link_at_path_mut<'a, T>(root: &'a mut Link<T>, path: &[Direction]) -> &'a mut Link<T> {
     let mut link = root;
-
     for direction in path {
         let node = link.as_mut().expect("invalid tree path");
-
         link = match direction {
             Direction::Left => &mut node.left,
             Direction::Right => &mut node.right,
         };
     }
-
     link
 }
 
+/// Rotates the subtree at `link` left, promoting its right child.
+///
+/// Panics if `link` is empty or its node has no right child.
 fn left_rotate<T>(link: &mut Link<T>) {
     let mut x = link.take().expect("left rotation requires a node");
     let mut y = x
@@ -64,6 +74,10 @@ fn left_rotate<T>(link: &mut Link<T>) {
     y.left = Some(x);
     *link = Some(y);
 }
+
+/// Rotates the subtree at `link` right, promoting its left child.
+///
+/// Panics if `link` is empty or its node has no left child.
 fn right_rotate<T>(link: &mut Link<T>) {
     let mut x = link.take().expect("right rotation requires a node");
     let mut y = x.left.take().expect("right rotation requires a left child");
@@ -74,9 +88,9 @@ fn right_rotate<T>(link: &mut Link<T>) {
 
 /// A set of values stored in binary search tree order.
 ///
-/// Operations take `O(h)` time, where `h` is the tree height. Since this tree
-/// does not rebalance itself, `h` can grow to `n` for unfavourable insertion
-/// orders.
+/// Insertions use red-black fixup rotations. Removal does not rebalance the
+/// tree, so operations take `O(h)` time, where `h` is the current tree height,
+/// and `h` can grow to `n` over some operation sequences.
 #[derive(Debug)]
 pub struct BinarySearchTree<T> {
     root: Link<T>,
@@ -84,6 +98,7 @@ pub struct BinarySearchTree<T> {
 }
 
 impl<T: Ord> Default for BinarySearchTree<T> {
+    /// Returns an empty tree.
     fn default() -> Self {
         Self::new()
     }
@@ -105,6 +120,7 @@ impl<T: Ord> BinarySearchTree<T> {
         self.len == 0
     }
 
+    /// Restores insertion color and shape rules after adding a red leaf.
     fn insert_fixup(&mut self, inserted_path: &[Direction]) {
         let mut path = inserted_path.to_vec();
         while path.len() >= 2 {
@@ -304,6 +320,8 @@ impl<T: Ord> BinarySearchTree<T> {
 }
 
 /// Removes and returns the minimum node, along with the remaining subtree.
+///
+/// The input node is the root of the subtree to search.
 fn take_min<T>(mut node: Box<Node<T>>) -> (Link<T>, Box<Node<T>>) {
     if node.left.is_none() {
         return (node.right.take(), node);
@@ -324,6 +342,7 @@ fn take_min<T>(mut node: Box<Node<T>>) -> (Link<T>, Box<Node<T>>) {
 }
 
 impl<T> Drop for BinarySearchTree<T> {
+    /// Drops nodes iteratively so a highly skewed tree does not recurse deeply.
     fn drop(&mut self) {
         // Detach each node's children before dropping it so a skewed tree does
         // not recursively destroy a long chain of `Box<Node<T>>` values.
@@ -344,17 +363,22 @@ impl<T> Drop for BinarySearchTree<T> {
 }
 
 /// An in-order iterator over a [`BinarySearchTree`].
+///
+/// Values are yielded by reference in ascending order. The iterator borrows
+/// the tree for its lifetime and does not modify it.
 pub struct Iter<'a, T> {
     stack: Vec<&'a Node<T>>,
 }
 
 impl<'a, T> Iter<'a, T> {
+    /// Creates an iterator positioned at the smallest value in `root`.
     fn new(root: Option<&'a Node<T>>) -> Self {
         let mut iter = Self { stack: Vec::new() };
         iter.push_left_spine(root);
         iter
     }
 
+    /// Pushes the path from `node` to the leftmost node onto the iterator stack.
     fn push_left_spine(&mut self, mut node: Option<&'a Node<T>>) {
         while let Some(current) = node {
             self.stack.push(current);
@@ -366,6 +390,7 @@ impl<'a, T> Iter<'a, T> {
 impl<'a, T> Iterator for Iter<'a, T> {
     type Item = &'a T;
 
+    /// Returns the next value in ascending order, or `None` when exhausted.
     fn next(&mut self) -> Option<Self::Item> {
         let node = self.stack.pop()?;
         self.push_left_spine(node.right.as_deref());
@@ -375,13 +400,14 @@ impl<'a, T> Iterator for Iter<'a, T> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BinarySearchTree, Link, Node};
+    use super::{BinarySearchTree, Color, Link, Node};
     use std::cell::Cell;
     use std::cmp::Ordering;
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::rc::Rc;
 
     #[test]
+    /// Checks insertion, membership, length, emptiness, and duplicate handling.
     fn insert_contains_and_len_handle_duplicates() {
         let mut tree = BinarySearchTree::new();
 
@@ -400,6 +426,7 @@ mod tests {
     }
 
     #[test]
+    /// Checks that iteration yields all values in ascending order.
     fn iter_returns_values_in_sorted_order() {
         let mut tree = BinarySearchTree::new();
         for value in [8, 3, 10, 1, 6, 14, 4, 7, 13] {
@@ -413,6 +440,7 @@ mod tests {
     }
 
     #[test]
+    /// Checks that repeatedly taking the maximum updates the tree and its length.
     fn take_max_returns_largest_value_and_updates_tree() {
         let mut tree = BinarySearchTree::new();
 
@@ -439,6 +467,7 @@ mod tests {
     }
 
     #[test]
+    /// Checks that repeatedly taking the minimum preserves the remaining values.
     fn take_min_returns_smallest_value_and_preserves_right_subtree() {
         let mut tree = BinarySearchTree::new();
 
@@ -465,6 +494,7 @@ mod tests {
     }
 
     #[test]
+    /// Checks removal of leaf, one-child, and two-child nodes.
     fn remove_handles_leaf_one_child_and_two_child_nodes() {
         let mut tree = BinarySearchTree::new();
         for value in [20, 10, 30, 25, 27, 40] {
@@ -488,6 +518,7 @@ mod tests {
     }
 
     impl PartialEq for PanicOnCompare {
+        /// Compares test values by their keys.
         fn eq(&self, other: &Self) -> bool {
             self.key == other.key
         }
@@ -496,12 +527,14 @@ mod tests {
     impl Eq for PanicOnCompare {}
 
     impl PartialOrd for PanicOnCompare {
+        /// Returns the ordering of the values' keys.
         fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
             Some(self.cmp(other))
         }
     }
 
     impl Ord for PanicOnCompare {
+        /// Compares keys, optionally panicking once when the test requests it.
         fn cmp(&self, other: &Self) -> Ordering {
             if self.panic_next_compare.replace(false) {
                 panic!("comparison panic requested by test");
@@ -511,6 +544,7 @@ mod tests {
     }
 
     #[test]
+    /// Checks that a comparison panic during removal leaves the tree unchanged.
     fn remove_preserves_tree_if_comparison_panics() {
         let panic_next_compare = Rc::new(Cell::new(false));
         let mut tree = BinarySearchTree::new();
@@ -537,13 +571,14 @@ mod tests {
     }
 
     #[test]
+    /// Checks searching, maximum removal, and iterative destruction on a deep tree.
     fn deeply_skewed_tree_can_be_searched_removed_and_dropped() {
         const DEPTH: i32 = 50_000;
 
         let mut root: Link<i32> = None;
         let mut link = &mut root;
         for value in 0..DEPTH {
-            *link = Some(Box::new(Node::new(value)));
+            *link = Some(Box::new(Node::new(value, Color::Black)));
             link = &mut link.as_mut().unwrap().right;
         }
 
