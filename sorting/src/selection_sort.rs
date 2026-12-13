@@ -1,5 +1,10 @@
 use crate::observer::SortObserver;
 
+/// Sorts a slice by repeatedly selecting the smallest value in its suffix.
+///
+/// The selected minimum is swapped into the next output position. Selection
+/// sort always performs `O(n²)` comparisons and uses `O(1)` auxiliary space;
+/// it is not stable. Comparisons and swaps are reported to `observer`.
 pub(crate) fn selection_sort<T, O>(v: &mut [T], observer: &mut O)
 where
     T: Ord + Clone,

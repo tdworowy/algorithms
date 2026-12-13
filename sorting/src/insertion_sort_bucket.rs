@@ -1,5 +1,10 @@
 use crate::observer::SortObserver;
 
+/// Sorts one bucket in place with insertion sort and emits bucket-local events.
+///
+/// `bucket_index` identifies this bucket in the observer event stream. The
+/// work is quadratic in the bucket length in the worst case and linear when
+/// the bucket is already ordered.
 pub fn insertion_sort_bucket<T, O>(bucket: &mut [T], bucket_index: usize, observer: &mut O)
 where
     T: Ord + Clone,

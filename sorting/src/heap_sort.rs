@@ -10,6 +10,12 @@ fn parent(i: usize) -> usize {
     i / 2
 }
 
+/// Sorts a slice in place with an array-backed max heap.
+///
+/// The slice is first rearranged into a max heap; then its maximum is swapped
+/// into the sorted suffix and the remaining heap is restored. The algorithm
+/// takes `O(n log n)` time, uses `O(1)` auxiliary space, and is not stable.
+/// Comparisons and swaps are reported to `observer`.
 pub fn heap_sort<T, O>(array: &mut [T], observer: &mut O)
 where
     T: Ord,

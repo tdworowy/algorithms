@@ -1,5 +1,11 @@
 use crate::observer::{SortObserver, VisualArray};
 
+/// Sorts a slice by repeatedly swapping out-of-order adjacent values.
+///
+/// Each right-to-left pass moves the smallest remaining value to the front.
+/// The algorithm stops early when a pass performs no swaps. It is stable,
+/// takes `O(n²)` time in the worst case (`O(n)` when already sorted), and uses
+/// `O(1)` auxiliary space. Comparisons and swaps are reported to `observer`.
 pub fn bubble_sort<T, O>(array: &mut [T], observer: &mut O)
 where
     T: Ord,

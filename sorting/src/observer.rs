@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 use std::fmt::Display;
 
+/// An operation emitted by a sorting algorithm for logging or replay.
 #[derive(Debug, Clone)]
 pub enum SortEvent<T> {
     Compare {
@@ -40,6 +41,7 @@ pub enum SortEvent<T> {
     },
 }
 
+/// The phase represented by a counting-sort or radix-sort event.
 #[derive(Debug, Clone)]
 pub enum CountingState<T> {
     Counting,
@@ -47,6 +49,10 @@ pub enum CountingState<T> {
     Placing { current_val: T },
 }
 
+/// Receives the comparisons, mutations, and distribution steps of a sort.
+///
+/// Algorithms can run with [`NoOpObserver`] when no trace is needed, or with
+/// [`TerminalVisualizationObserver`] to record events for the terminal UI.
 pub trait SortObserver<T> {
     fn compare(&mut self, _data: &[T], _i: usize, _j: usize) {}
     fn swap(&mut self, _data: &[T], _i: usize, _j: usize) {}

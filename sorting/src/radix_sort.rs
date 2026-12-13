@@ -1,5 +1,13 @@
 use crate::observer::{CountingState, SortObserver};
 
+/// Sorts unsigned integer-like values with stable least-significant-digit
+/// radix sort in base 10.
+///
+/// A stable counting-sort pass is performed for each decimal digit, from
+/// units through the most significant digit. With `d` digits, the running
+/// time is `O(d(n + 10))` and auxiliary space is `O(n + 10)`. Values must
+/// convert to and from `u64`. Each pass's count, sum, and placement phases are
+/// reported to `observer` for visualization.
 pub fn radix_sort<T, O>(arr: &mut [T], observer: &mut O)
 where
     T: Copy + Ord + Into<u64> + TryFrom<u64>,

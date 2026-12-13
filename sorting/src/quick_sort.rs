@@ -1,5 +1,12 @@
 use crate::observer::{SortObserver, VisualArray};
 
+/// Sorts a slice in place using recursive Lomuto partitioning.
+///
+/// Each partition uses the last value as its pivot, puts values less than or
+/// equal to it on the left, and recurses on both sides. Average time is
+/// `O(n log n)`; already ordered or otherwise unfavorable inputs can take
+/// `O(n²)` time and `O(n)` recursion-stack space. The sort is not stable.
+/// Comparisons and swaps are reported to `observer`.
 pub fn quick_sort<T, O>(array: &mut [T], observer: &mut O)
 where
     T: Ord,

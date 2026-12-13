@@ -1,6 +1,13 @@
 use crate::observer::SortObserver;
 use crate::{insertion_sort, merge_sort};
 
+/// Dispatches the whole slice to insertion sort or merge sort using a length
+/// threshold.
+///
+/// Slices shorter than `k` use insertion sort; all longer slices use merge
+/// sort. This is a threshold-based choice between two complete sorts, not a
+/// recursive hybrid. Returns a copy of the sorted values and also sorts the
+/// input slice in place.
 fn insertion_and_merge_sort<T, O>(array: &mut [T], k: usize, observer: &mut O) -> Vec<T>
 where
     T: Ord + Clone + Copy,

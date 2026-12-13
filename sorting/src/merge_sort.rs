@@ -1,5 +1,11 @@
 use crate::observer::SortObserver;
 
+/// Sorts a slice with the stable, divide-and-conquer merge sort algorithm.
+///
+/// The slice is split recursively, then each pair of sorted halves is merged
+/// through a reusable buffer. Time is `O(n log n)` and auxiliary space is
+/// `O(n)`. Values are cloned into the buffer, and comparisons and writes are
+/// reported to `observer`.
 pub fn merge_sort<T, O>(array: &mut [T], observer: &mut O)
 where
     T: Ord + Clone,

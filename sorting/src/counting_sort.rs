@@ -1,5 +1,14 @@
 use crate::observer::{CountingState, SortObserver};
 
+/// Returns a stable ordering of nonnegative integer-like values using counts.
+///
+/// The input is left unchanged. This implementation counts each key in
+/// `0..=max`, converts counts to cumulative positions, then traverses the
+/// input backward to place values stably in a new output vector. It takes
+/// `O(n + k)` time and space, where `k = max + 1`; memory use is therefore
+/// best when the key range is not much larger than the input. The integer
+/// type must convert to and from `usize`. Count, sum, and placement phases
+/// are reported to `observer` for visualization.
 pub fn counting_sort<O, T>(arr: &[T], observer: &mut O) -> Vec<T>
 where
     T: Copy + TryInto<usize> + TryFrom<usize>,

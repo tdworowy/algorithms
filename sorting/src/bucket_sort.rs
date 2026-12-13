@@ -1,6 +1,15 @@
 use crate::insertion_sort_bucket;
 use crate::observer::SortObserver;
 
+/// Sorts nonnegative integer-like values by distributing them into buckets.
+///
+/// The implementation creates one bucket per input value, maps the observed
+/// minimum-to-maximum range across those buckets, insertion-sorts each
+/// bucket, then concatenates them into the input slice. It uses `O(n)` bucket
+/// storage and is expected to take `O(n)` time when values spread evenly;
+/// concentrated values can make insertion sorting take `O(n²)`. Values must
+/// convert to and from `usize`. Bucket assignments, comparisons, and writes
+/// are reported to `observer`.
 pub fn bucket_sort<T, O>(array: &mut [T], observer: &mut O)
 where
     T: Copy + Ord + TryInto<usize> + TryFrom<usize>,

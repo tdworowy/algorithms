@@ -1,5 +1,11 @@
 use crate::observer::{SortObserver, VisualArray};
 
+/// Sorts a slice by inserting each value into the already-sorted prefix.
+///
+/// Larger prefix values are shifted one position right to make room for the
+/// current key. This stable algorithm takes `O(n²)` time in the worst case
+/// (`O(n)` when already sorted), uses `O(1)` auxiliary space, and reports its
+/// comparisons and writes to `observer`.
 pub fn insertion_sort<T, O>(array: &mut [T], observer: &mut O)
 where
     T: Ord + Clone,
