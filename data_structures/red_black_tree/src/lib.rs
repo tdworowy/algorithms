@@ -1,15 +1,14 @@
-//! A binary search tree set with red-black insertion fixup.
+//! A binary search tree set with red-black insertion and deletion fixup.
 //!
 //! Values must implement [`Ord`]. Inserting a value already in the tree is a
-//! no-op and returns `false`. Insertions use red-black rotations, but removal
-//! does not rebalance the tree, so operation sequences can still produce a
-//! height of `O(n)`.
+//! no-op and returns `false`. Insertions and removals preserve red-black
+//! balance, keeping operations logarithmic in the number of values.
 
 use std::cmp::PartialEq;
 
 type Link<T> = Option<Box<Node<T>>>;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Color {
     Red,
     Black,
@@ -86,11 +85,248 @@ fn right_rotate<T>(link: &mut Link<T>) {
     *link = Some(y);
 }
 
+/// Repairs a black-height deficit in `root.left` and reports whether the
+/// deficit must continue through the root.
+fn fix_left_deficit<T>(mut root: Box<Node<T>>) -> (Box<Node<T>>, bool) {
+    if is_red(&root.right) {
+        root.right.as_mut().expect("red sibling must exist").color = Color::Black;
+        root.color = Color::Red;
+
+        let mut rotated = Some(root);
+        left_rotate(&mut rotated);
+        let mut promoted = rotated.expect("rotation must produce a root");
+        let mut old_root = promoted.left.take().expect("rotation must retain old root");
+        let (old_root, deficit) = fix_left_deficit(old_root);
+        promoted.left = Some(old_root);
+        return (promoted, deficit);
+    }
+
+    let near_is_red = root
+        .right
+        .as_ref()
+        .is_some_and(|sibling| is_red(&sibling.left));
+    let far_is_red = root
+        .right
+        .as_ref()
+        .is_some_and(|sibling| is_red(&sibling.right));
+
+    if !far_is_red && near_is_red {
+        let sibling = root.right.as_mut().expect("near child requires sibling");
+        sibling.color = Color::Red;
+        sibling
+            .left
+            .as_mut()
+            .expect("red near child must exist")
+            .color = Color::Black;
+        right_rotate(&mut root.right);
+        return fix_left_deficit(root);
+    }
+
+    if far_is_red {
+        let root_color = root.color;
+        let sibling = root.right.as_mut().expect("far child requires sibling");
+        sibling.color = root_color;
+        sibling
+            .right
+            .as_mut()
+            .expect("red far child must exist")
+            .color = Color::Black;
+        root.color = Color::Black;
+
+        let mut rotated = Some(root);
+        left_rotate(&mut rotated);
+        return (rotated.expect("rotation must produce a root"), false);
+    }
+
+    if let Some(sibling) = root.right.as_mut() {
+        sibling.color = Color::Red;
+    }
+    if root.color == Color::Red {
+        root.color = Color::Black;
+        (root, false)
+    } else {
+        (root, true)
+    }
+}
+
+/// Repairs a black-height deficit in `root.right` and reports whether the
+/// deficit must continue through the root.
+fn fix_right_deficit<T>(mut root: Box<Node<T>>) -> (Box<Node<T>>, bool) {
+    if is_red(&root.left) {
+        root.left.as_mut().expect("red sibling must exist").color = Color::Black;
+        root.color = Color::Red;
+
+        let mut rotated = Some(root);
+        right_rotate(&mut rotated);
+        let mut promoted = rotated.expect("rotation must produce a root");
+        let mut old_root = promoted
+            .right
+            .take()
+            .expect("rotation must retain old root");
+        let (old_root, deficit) = fix_right_deficit(old_root);
+        promoted.right = Some(old_root);
+        return (promoted, deficit);
+    }
+
+    let near_is_red = root
+        .left
+        .as_ref()
+        .is_some_and(|sibling| is_red(&sibling.right));
+    let far_is_red = root
+        .left
+        .as_ref()
+        .is_some_and(|sibling| is_red(&sibling.left));
+
+    if !far_is_red && near_is_red {
+        let sibling = root.left.as_mut().expect("near child requires sibling");
+        sibling.color = Color::Red;
+        sibling
+            .right
+            .as_mut()
+            .expect("red near child must exist")
+            .color = Color::Black;
+        left_rotate(&mut root.left);
+        return fix_right_deficit(root);
+    }
+
+    if far_is_red {
+        let root_color = root.color;
+        let sibling = root.left.as_mut().expect("far child requires sibling");
+        sibling.color = root_color;
+        sibling
+            .left
+            .as_mut()
+            .expect("red far child must exist")
+            .color = Color::Black;
+        root.color = Color::Black;
+
+        let mut rotated = Some(root);
+        right_rotate(&mut rotated);
+        return (rotated.expect("rotation must produce a root"), false);
+    }
+
+    if let Some(sibling) = root.left.as_mut() {
+        sibling.color = Color::Red;
+    }
+    if root.color == Color::Red {
+        root.color = Color::Black;
+        (root, false)
+    } else {
+        (root, true)
+    }
+}
+
+/// Removes the minimum node from a valid subtree, repairing any black-height
+/// deficit on the way back to its root.
+fn take_min_balanced<T>(root: Box<Node<T>>) -> (Link<T>, Box<Node<T>>, bool) {
+    let mut ancestors = Vec::new();
+    let mut minimum = root;
+    while minimum.left.is_some() {
+        let mut parent = minimum;
+        minimum = parent.left.take().expect("left child was just inspected");
+        ancestors.push(parent);
+    }
+
+    let removed_color = minimum.color;
+    let mut remaining = minimum.right.take();
+    let mut deficit = removed_color == Color::Black;
+    if deficit && is_red(&remaining) {
+        remaining
+            .as_mut()
+            .expect("red replacement must exist")
+            .color = Color::Black;
+        deficit = false;
+    }
+
+    while let Some(mut parent) = ancestors.pop() {
+        parent.left = remaining;
+        if deficit {
+            let (repaired, still_deficient) = fix_left_deficit(parent);
+            remaining = Some(repaired);
+            deficit = still_deficient;
+        } else {
+            remaining = Some(parent);
+        }
+    }
+
+    (remaining, minimum, deficit)
+}
+
+/// Removes the maximum node from a valid subtree, repairing any black-height
+/// deficit on the way back to its root.
+fn take_max_balanced<T>(root: Box<Node<T>>) -> (Link<T>, Box<Node<T>>, bool) {
+    let mut ancestors = Vec::new();
+    let mut maximum = root;
+    while maximum.right.is_some() {
+        let mut parent = maximum;
+        maximum = parent.right.take().expect("right child was just inspected");
+        ancestors.push(parent);
+    }
+
+    let removed_color = maximum.color;
+    let mut remaining = maximum.left.take();
+    let mut deficit = removed_color == Color::Black;
+    if deficit && is_red(&remaining) {
+        remaining
+            .as_mut()
+            .expect("red replacement must exist")
+            .color = Color::Black;
+        deficit = false;
+    }
+
+    while let Some(mut parent) = ancestors.pop() {
+        parent.right = remaining;
+        if deficit {
+            let (repaired, still_deficient) = fix_right_deficit(parent);
+            remaining = Some(repaired);
+            deficit = still_deficient;
+        } else {
+            remaining = Some(parent);
+        }
+    }
+
+    (remaining, maximum, deficit)
+}
+
+/// Removes a subtree root and returns its replacement and any black-height
+/// deficit that must be repaired by its parent.
+fn remove_root<T>(node: Box<Node<T>>) -> (Link<T>, bool) {
+    let removed_color = node.color;
+    let Node { left, right, .. } = *node;
+
+    match (left, right) {
+        (None, None) => (None, removed_color == Color::Black),
+        (Some(child), None) | (None, Some(child)) => {
+            let mut replacement = Some(child);
+            let deficit = removed_color == Color::Black && !is_red(&replacement);
+            if removed_color == Color::Black && is_red(&replacement) {
+                replacement
+                    .as_mut()
+                    .expect("red replacement must exist")
+                    .color = Color::Black;
+            }
+            (replacement, deficit)
+        }
+        (Some(left), Some(right)) => {
+            let (remaining_right, mut successor, deficit) = take_min_balanced(right);
+            successor.left = Some(left);
+            successor.right = remaining_right;
+            successor.color = removed_color;
+
+            if deficit {
+                let (repaired, still_deficient) = fix_right_deficit(successor);
+                (Some(repaired), still_deficient)
+            } else {
+                (Some(successor), false)
+            }
+        }
+    }
+}
+
 /// A set of values stored in binary search tree order.
 ///
-/// Insertions use red-black fixup rotations. Removal does not rebalance the
-/// tree, so operations take `O(h)` time, where `h` is the current tree height,
-/// and `h` can grow to `n` over some operation sequences.
+/// Insertions and removals preserve red-black balance, so operations take
+/// `O(log n)` time.
 #[derive(Debug)]
 pub struct BinarySearchTree<T> {
     root: Link<T>,
@@ -245,100 +481,98 @@ impl<T: Ord> BinarySearchTree<T> {
 
     /// Removes `value`. Returns `true` if it was present.
     pub fn remove(&mut self, value: &T) -> bool {
-        let mut link = &mut self.root;
-
+        // Find the target before detaching anything, so a panic in user-defined
+        // comparison leaves the tree unchanged.
+        let mut path = Vec::new();
+        let mut current = self.root.as_deref();
         loop {
-            // Compare while the node is still in the tree. If a user-defined
-            // `Ord::cmp` panics, no part of the tree has been detached.
-            let ordering = match link.as_ref() {
-                Some(node) => value.cmp(&node.value),
-                None => return false,
+            let Some(node) = current else {
+                return false;
             };
-
-            match ordering {
+            match value.cmp(&node.value) {
                 std::cmp::Ordering::Less => {
-                    link = &mut link.as_mut().expect("node was just inspected").left;
+                    path.push(Direction::Left);
+                    current = node.left.as_deref();
                 }
                 std::cmp::Ordering::Greater => {
-                    link = &mut link.as_mut().expect("node was just inspected").right;
+                    path.push(Direction::Right);
+                    current = node.right.as_deref();
                 }
-                std::cmp::Ordering::Equal => {
-                    let mut node = link.take().expect("node was just inspected");
-                    *link = match (node.left.take(), node.right.take()) {
-                        (None, None) => None,
-                        (Some(left), None) => Some(left),
-                        (None, Some(right)) => Some(right),
-                        (Some(left), Some(right)) => {
-                            let (remaining_right, mut successor) = take_min(right);
-                            successor.left = Some(left);
-                            successor.right = remaining_right;
-                            Some(successor)
-                        }
-                    };
-                    self.len -= 1;
-                    return true;
-                }
+                std::cmp::Ordering::Equal => break,
             }
         }
+
+        // Turn the search path into a stack of ancestors, remove the target,
+        // then repair any black-height deficit while rebuilding the path.
+        let mut ancestors = Vec::with_capacity(path.len());
+        let mut subtree = self.root.take();
+        for direction in path {
+            let mut parent = subtree.take().expect("search path must exist");
+            subtree = match direction {
+                Direction::Left => parent.left.take(),
+                Direction::Right => parent.right.take(),
+            };
+            ancestors.push((parent, direction));
+        }
+
+        let target = subtree.expect("matched node must exist");
+        let (mut replacement, mut deficit) = remove_root(target);
+        while let Some((mut parent, direction)) = ancestors.pop() {
+            match direction {
+                Direction::Left => parent.left = replacement,
+                Direction::Right => parent.right = replacement,
+            }
+
+            if deficit {
+                let (repaired, still_deficient) = match direction {
+                    Direction::Left => fix_left_deficit(parent),
+                    Direction::Right => fix_right_deficit(parent),
+                };
+                replacement = Some(repaired);
+                deficit = still_deficient;
+            } else {
+                replacement = Some(parent);
+            }
+        }
+
+        self.root = replacement;
+        if let Some(root) = self.root.as_mut() {
+            root.color = Color::Black;
+        }
+        self.len -= 1;
+        true
     }
 
     /// Removes and returns the smallest value, or `None` if the tree is empty.
     pub fn take_min(&mut self) -> Option<T> {
         let root = self.root.take()?;
-        let (remaining_root, minimum) = take_min(root);
+        let (remaining_root, minimum, _) = take_min_balanced(root);
 
         self.root = remaining_root;
+        if let Some(root) = self.root.as_mut() {
+            root.color = Color::Black;
+        }
         self.len -= 1;
         Some(minimum.value)
     }
 
     /// Removes and returns the largest value, or `None` if the tree is empty.
     pub fn take_max(&mut self) -> Option<T> {
-        let mut link = &mut self.root;
+        let root = self.root.take()?;
+        let (remaining_root, maximum, _) = take_max_balanced(root);
 
-        loop {
-            let has_right_child = match link.as_ref() {
-                Some(node) => node.right.is_some(),
-                None => return None,
-            };
-
-            if has_right_child {
-                link = &mut link.as_mut().expect("node was just inspected").right;
-            } else {
-                let mut maximum = link.take().expect("node was just inspected");
-                *link = maximum.left.take();
-                self.len -= 1;
-                return Some(maximum.value);
-            }
+        self.root = remaining_root;
+        if let Some(root) = self.root.as_mut() {
+            root.color = Color::Black;
         }
+        self.len -= 1;
+        Some(maximum.value)
     }
 
     /// Visits values in ascending order.
     pub fn iter(&self) -> Iter<'_, T> {
         Iter::new(self.root.as_deref())
     }
-}
-
-/// Removes and returns the minimum node, along with the remaining subtree.
-///
-/// The input node is the root of the subtree to search.
-fn take_min<T>(mut node: Box<Node<T>>) -> (Link<T>, Box<Node<T>>) {
-    if node.left.is_none() {
-        return (node.right.take(), node);
-    }
-
-    let mut parent = &mut node;
-    while parent
-        .left
-        .as_ref()
-        .is_some_and(|left_child| left_child.left.is_some())
-    {
-        parent = parent.left.as_mut().expect("left child was just inspected");
-    }
-
-    let mut minimum = parent.left.take().expect("left child was just inspected");
-    parent.left = minimum.right.take();
-    (Some(node), minimum)
 }
 
 impl<T> Drop for BinarySearchTree<T> {
